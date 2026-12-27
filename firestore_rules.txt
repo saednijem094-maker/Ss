@@ -1,0 +1,84 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /posts/{id} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid','name','text','likes','time'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 1000
+        && request.resource.data.likes == [];
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow update: if request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])
+        && request.resource.data.likes.toSet().difference(resource.data.likes.toSet()).hasOnly([request.auth.uid])
+        && resource.data.likes.toSet().difference(request.resource.data.likes.toSet()).hasOnly([request.auth.uid]);
+    }
+    match /comments/{id} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['post','uid','name','text','time'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 500;
+      allow delete: if request.auth != null
+        && (resource.data.uid == request.auth.uid
+          || get(/databases/$(database)/documents/posts/$(resource.data.post)).data.uid == request.auth.uid);
+    }
+    match /chats/{c} {
+      allow read: if request.auth.uid in resource.data.users;
+      allow create: if request.auth.uid in request.resource.data.users
+        && request.resource.data.users.size() == 2
+        && c == request.resource.data.users[0] + '_' + request.resource.data.users[1];
+      allow update: if request.auth.uid in resource.data.users
+        && request.resource.data.users == resource.data.users;
+      match /messages/{m} {
+        allow read: if request.auth.uid in get(/databases/$(database)/documents/chats/$(c)).data.users;
+        allow create: if request.auth.uid in get(/databases/$(database)/documents/chats/$(c)).data.users
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 1000;
+        allow delete: if request.auth.uid == resource.data.uid;
+      }
+    }
+    match /follows/{f} {
+      allow read: if request.auth != null;
+      allow create: if request.auth.uid == request.resource.data.from
+        && request.resource.data.from != request.resource.data.to
+        && f == request.resource.data.from + '_' + request.resource.data.to;
+      allow delete: if request.auth.uid == resource.data.from || request.auth.uid == resource.data.to;
+    }
+    match /groups/{g} {
+      allow read: if request.auth != null;
+      allow create: if request.auth.uid == request.resource.data.owner
+        && request.resource.data.members == [request.auth.uid]
+        && request.resource.data.name.size() <= 50;
+      allow delete: if request.auth.uid == resource.data.owner;
+      allow update: if request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+        && request.resource.data.members.toSet().difference(resource.data.members.toSet()).hasOnly([request.auth.uid])
+        && resource.data.members.toSet().difference(request.resource.data.members.toSet()).hasOnly([request.auth.uid]);
+      match /messages/{m} {
+        allow read: if request.auth.uid in get(/databases/$(database)/documents/groups/$(g)).data.members;
+        allow create: if request.auth.uid in get(/databases/$(database)/documents/groups/$(g)).data.members
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 1000;
+        allow delete: if request.auth.uid == resource.data.uid
+          || request.auth.uid == get(/databases/$(database)/documents/groups/$(g)).data.owner;
+      }
+    }
+    match /market/{id} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.title.size() <= 80
+        && request.resource.data.price.size() <= 30;
+      allow delete: if request.auth.uid == resource.data.uid;
+    }
+    match /reports/{id} {
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
+    }
+  }
+}
