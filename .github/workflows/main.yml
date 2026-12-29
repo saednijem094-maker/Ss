@@ -1,0 +1,81 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Find project folder
+        id: project
+        shell: bash
+        run: |
+          echo "Searching for package.json..."
+          PACKAGE_FILE="$(find . -type f -name package.json -not -path '*/node_modules/*' -not -path '*/.git/*' | head -n 1)"
+          if [ -z "$PACKAGE_FILE" ]; then
+            echo "ERROR: package.json was not found anywhere in this repository."
+            echo "Upload package.json and the web app files, then run this workflow again."
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$PACKAGE_FILE")"
+          if [ "$PROJECT_DIR" = "." ]; then
+            PROJECT_DIR="."
+          fi
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Found project in: $PROJECT_DIR"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        working-directory: ${{ steps.project.outputs.project_dir }}
+        run: npm install
+
+      - name: Build web app
+        working-directory: ${{ steps.project.outputs.project_dir }}
+        run: npm run build
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare Capacitor Android project
+        working-directory: ${{ steps.project.outputs.project_dir }}
+        run: |
+          if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
+            echo "ERROR: capacitor.config.json or capacitor.config.ts is missing."
+            exit 1
+          fi
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Build debug APK
+        working-directory: ${{ steps.project.outputs.project_dir }}/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Light-Wars-AR-APK
+          path: ${{ steps.project.outputs.project_dir }}/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
